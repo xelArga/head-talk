@@ -47,6 +47,8 @@
   }
   button { position:relative; }
   button svg { position:absolute; left:3px; top:3px; width:calc(100% - 6px); height:calc(100% - 6px); fill:currentColor; pointer-events:none; }
+  #count { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; background:rgb(16 36 59 / .85); color:#fff; font:800 60vmin system-ui,sans-serif; pointer-events:none; }
+  #count[hidden] { display:none; }
 </style>
 </head>
 <body>
@@ -59,6 +61,7 @@
   <label>Hold time <input id="hold" type="range" min="0.6" max="3" step="0.1" value="1.4"> <output id="holdOut">1.4 s</output></label>
   <span id="status">Starting camera…</span>
 </div>
+<div id="count" aria-live="assertive" hidden></div>
 <div id="dot"></div>
 
 <script>
@@ -108,7 +111,7 @@ button('Delete', () => text = text.slice(0, -1), controls, true);
 button('Clear', () => text = '', controls, true);
 button('Speak', say, controls, true);
 button('Save word', saveWord, controls, true);
-button('Center', () => center = null, controls, true);
+button('Center', () => countdown(), controls, true);
 const rest = button('Rest', () => {
   paused = !paused;
   rest.textContent = paused ? 'Resume' : 'Rest';
@@ -204,6 +207,7 @@ let center = null, x = innerWidth / 2, y = innerHeight / 2;
 let target = null, since = 0, done = false;
 
 function dwell(now) {
+  if (counting) return;
   let el = document.elementFromPoint(x, y)?.closest('button') || null;
   if (paused && el !== rest) el = null;
   if (el !== target) {
@@ -234,7 +238,32 @@ const showHold = () => $('holdOut').textContent = $('hold').value + ' s';
 $('hold').addEventListener('input', showHold);
 showHold();
 
+let counting = false;
+function countdown() {
+  if (counting) return;
+  counting = true;
+  stopDwell();
+  x = innerWidth / 2;
+  y = innerHeight / 2;
+  $('dot').style.left = x + 'px';
+  $('dot').style.top = y + 'px';
+  let n = 3;
+  $('count').textContent = n;
+  $('count').hidden = false;
+  const timer = setInterval(() => {
+    if (--n) { $('count').textContent = n; return; }
+    clearInterval(timer);
+    $('count').hidden = true;
+    counting = false;
+    center = null;  // the next camera frame becomes the center
+    // don't select the button under the dot until it moves away and back
+    target = document.elementFromPoint(x, y)?.closest('button') || null;
+    done = true;
+  }, 1000);
+}
+
 function moveTo(nose) {
+  if (counting) return;
   if (!center) center = { x: nose.x, y: nose.y };
   const gain = +$('gain').value;
   // x is flipped so the dot moves the same way the head does
