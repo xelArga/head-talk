@@ -36,6 +36,17 @@
     #settings input { width:90px; }
     video { width:48px; max-height:36px; }
   }
+  /* big labels */
+  button { padding:0; line-height:1.05; font-weight:700; }
+  .row { grid-auto-rows:80px; }
+  #message { font-size:44px; }
+  @media (max-width:900px) { .row { grid-template-columns:repeat(4,1fr); grid-auto-rows:56px; } #message { font-size:36px; } }
+  @media (orientation:landscape) and (max-height:600px) {
+    .row { grid-auto-flow:row; grid-template-columns:repeat(6,1fr); grid-auto-rows:36px; min-height:0; }
+    #message { font-size:28px; }
+  }
+  button { position:relative; }
+  button svg { position:absolute; left:3px; top:3px; width:calc(100% - 6px); height:calc(100% - 6px); fill:currentColor; pointer-events:none; }
 </style>
 </head>
 <body>
@@ -101,6 +112,7 @@ button('Center', () => center = null, controls, true);
 const rest = button('Rest', () => {
   paused = !paused;
   rest.textContent = paused ? 'Resume' : 'Rest';
+  fit();
 }, controls, true);
 
 function render() {
@@ -119,7 +131,51 @@ function render() {
     button(item, () => tab === 'words' ? addWord(item) : text += item, board);
   tabLetters.setAttribute('aria-pressed', tab === 'letters');
   tabWords.setAttribute('aria-pressed', tab === 'words');
+  fit();
 }
+// draw every label so the visible letters reach the edges of its button
+const pen = document.createElement('canvas').getContext('2d');
+pen.font = '700 100px system-ui, sans-serif';
+function measure(lines) {
+  // single characters share a height, so a full stop stays small
+  const one = lines.length === 1 && lines[0].length === 1;
+  const ref = pen.measureText(one && /[a-z]/.test(lines[0]) ? 'bp' : 'H');
+  const m = lines.map(t => pen.measureText(t));
+  const top = Math.max(ref.actualBoundingBoxAscent, m[0].actualBoundingBoxAscent);
+  const bottom = Math.max(ref.actualBoundingBoxDescent, m.at(-1).actualBoundingBoxDescent);
+  const width = Math.max(...m.map(x => x.actualBoundingBoxLeft + x.actualBoundingBoxRight));
+  return { lines, m, top, width, height: top + bottom + (lines.length - 1) * 100 };
+}
+function fit() {
+  for (const b of document.querySelectorAll('button')) {
+    const label = b.querySelector('svg') ? b.dataset.label : b.textContent;
+    b.dataset.label = label;
+    b.setAttribute('aria-label', label);
+    // try one line, and each way of splitting into two; keep the biggest
+    const words = label.split(' ');
+    const options = [[label]];
+    for (let i = 1; i < words.length; i++)
+      options.push([words.slice(0, i).join(' '), words.slice(i).join(' ')]);
+    const scale = o => Math.min((b.clientWidth - 6) / o.width, (b.clientHeight - 6) / o.height);
+    const best = options.map(measure).reduce((x, y) => scale(y) > scale(x) ? y : x);
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', `0 ${-best.top} ${best.width} ${best.height}`);
+    best.lines.forEach((line, i) => {
+      const m = best.m[i], t = document.createElementNS(ns, 'text');
+      t.textContent = line;
+      t.setAttribute('x', (best.width - m.actualBoundingBoxLeft - m.actualBoundingBoxRight) / 2 + m.actualBoundingBoxLeft);
+      t.setAttribute('y', i * 100);
+      t.setAttribute('font-size', 100);
+      svg.appendChild(t);
+    });
+    b.replaceChildren(svg);
+  }
+}
+const sizes = new ResizeObserver(fit);
+sizes.observe($('board'));
+sizes.observe($('controls'));
+
 render();
 show();
 
