@@ -17,7 +17,7 @@
   button[aria-pressed="true"] { outline:5px solid var(--fill); outline-offset:-5px; }
   .dwell { background-image:linear-gradient(var(--fill),var(--fill)); background-repeat:no-repeat; background-position:left bottom; background-size:100% var(--p); }
   @media (max-width:900px) {
-    .row { grid-auto-flow:row; grid-template-columns:repeat(5,1fr); grid-auto-rows:64px; }
+    .row { grid-auto-flow:row; grid-template-columns:repeat(6,1fr); grid-auto-rows:64px; }
     .row button { font-size:18px; }
     #message { font-size:28px; }
   }
@@ -50,7 +50,11 @@
 
 <script>
 const $ = id => document.getElementById(id);
-let text = '', tab = 'letters', paused = false;
+let text = '', tab = 'letters', paused = false, lower = false;
+const SETS = {
+  numbers: [...`0123456789-/:;()$&@".,?!'`],
+  symbols: [...'[]{}#%^*+=_|~<>€£`', '\\']
+};
 let words = ['Yes','No','Help','Pain','Thank you','Water','Bathroom','Hungry','Tired','Hot','Cold','Please','Stop','More','I love you','Call someone'];
 try { words = JSON.parse(localStorage.getItem('words')) || words; } catch (e) {}
 
@@ -83,6 +87,9 @@ function saveWord() {
 const controls = $('controls');
 const tabLetters = button('Letters', () => { tab = 'letters'; render(); }, controls, true);
 const tabWords = button('Words', () => { tab = 'words'; render(); }, controls, true);
+const tabNumbers = button('123', () => { tab = 'numbers'; render(); }, controls, true);
+const tabSymbols = button('#+=', () => { tab = 'symbols'; render(); }, controls, true);
+const caseKey = button('abc', () => { lower = !lower; tab = 'letters'; render(); }, controls, true);
 button('Space', () => text += ' ', controls, true);
 button('Delete', () => text = text.slice(0, -1), controls, true);
 button('Clear', () => text = '', controls, true);
@@ -97,12 +104,17 @@ const rest = button('Rest', () => {
 function render() {
   const board = $('board');
   board.textContent = '';
-  const items = tab === 'letters' ? [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '.', '?'] : words;
+  let letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '.', '?'];
+  if (lower) letters = letters.map(c => c.toLowerCase());
+  const items = tab === 'letters' ? letters : tab === 'words' ? words : SETS[tab];
   const short = matchMedia('(orientation:landscape) and (max-height:600px)').matches;
-  const cols = tab === 'letters' ? (short ? 10 : 7) : short ? Math.ceil(items.length / 3) : Math.ceil(Math.sqrt(items.length));
+  const cols = tab !== 'words' ? (short ? 10 : 7) : short ? Math.ceil(items.length / 3) : Math.ceil(Math.sqrt(items.length));
+  caseKey.textContent = lower ? 'ABC' : 'abc';
+  tabNumbers.setAttribute('aria-pressed', tab === 'numbers');
+  tabSymbols.setAttribute('aria-pressed', tab === 'symbols');
   board.style.gridTemplate = `repeat(${Math.ceil(items.length / cols)}, 1fr) / repeat(${cols}, 1fr)`;
   for (const item of items)
-    button(item, () => tab === 'letters' ? text += item : addWord(item), board);
+    button(item, () => tab === 'words' ? addWord(item) : text += item, board);
   tabLetters.setAttribute('aria-pressed', tab === 'letters');
   tabWords.setAttribute('aria-pressed', tab === 'words');
 }
