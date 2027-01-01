@@ -24,6 +24,16 @@
   #settings { display:flex; flex-wrap:wrap; gap:16px; align-items:center; }
   video { width:96px; border-radius:6px; transform:scaleX(-1); }
   #dot { position:fixed; width:28px; height:28px; margin:-14px 0 0 -14px; border-radius:50%; background:var(--dot); border:3px solid #fff; box-shadow:0 0 0 2px var(--ink); pointer-events:none; left:50%; top:50%; }
+  @media (orientation:landscape) and (max-height:600px) {
+    body { gap:6px; padding:6px max(6px,env(safe-area-inset-right)) 6px max(6px,env(safe-area-inset-left)); }
+    #board { gap:6px; }
+    #message { min-height:40px; max-height:64px; overflow-y:auto; padding:6px 10px; font-size:22px; }
+    .row { grid-auto-flow:column; grid-template-columns:none; grid-auto-rows:auto; gap:6px; min-height:48px; }
+    .row button { font-size:14px; }
+    #settings { flex-wrap:nowrap; gap:8px; font-size:12px; }
+    #settings input { width:90px; }
+    video { width:48px; max-height:36px; }
+  }
 </style>
 </head>
 <body>
@@ -88,7 +98,8 @@ function render() {
   const board = $('board');
   board.textContent = '';
   const items = tab === 'letters' ? [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '.', '?'] : words;
-  const cols = tab === 'letters' ? 7 : Math.ceil(Math.sqrt(items.length));
+  const short = matchMedia('(orientation:landscape) and (max-height:600px)').matches;
+  const cols = tab === 'letters' ? (short ? 10 : 7) : short ? Math.ceil(items.length / 3) : Math.ceil(Math.sqrt(items.length));
   board.style.gridTemplate = `repeat(${Math.ceil(items.length / cols)}, 1fr) / repeat(${cols}, 1fr)`;
   for (const item of items)
     button(item, () => tab === 'letters' ? text += item : addWord(item), board);
@@ -99,7 +110,16 @@ render();
 show();
 
 // iPad only allows speech after one real tap
-addEventListener('touchend', () => speechSynthesis.speak(new SpeechSynthesisUtterance('')), { once: true });
+addEventListener('click', function unlock(e) {
+  if (!e.isTrusted) return;  // ignore head-hold selections
+  removeEventListener('click', unlock, true);
+  const u = new SpeechSynthesisUtterance('ready');
+  u.volume = 0;
+  speechSynthesis.speak(u);
+}, true);
+
+// after rotating, redraw the buttons and re-center the dot
+addEventListener('resize', () => { stopDwell(); render(); center = null; });
 
 // keep the screen awake where supported
 const wake = () => navigator.wakeLock?.request('screen').catch(() => {});
