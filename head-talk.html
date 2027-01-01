@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Head talk</title>
+<style>
+  :root { --bg:#10243b; --key:#fff; --ink:#10243b; --fill:#ffc83d; --ctl:#cfe0f2; --dot:#ff3d7f; }
+  * { box-sizing:border-box; margin:0; }
+  body { height:100vh; height:100dvh; display:flex; flex-direction:column; gap:10px; padding:10px; background:var(--bg); color:#fff; font:16px system-ui,sans-serif; }
+  #message { min-height:72px; padding:12px 16px; background:#fff; color:var(--ink); border-radius:8px; font-size:34px; overflow-wrap:anywhere; }
+  .row { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:10px; min-height:72px; }
+  #board { flex:1; display:grid; gap:10px; min-height:0; }
+  button { font:600 clamp(18px,3vw,36px) system-ui,sans-serif; color:var(--ink); background:var(--key); border:0; border-radius:8px; cursor:pointer; min-width:0; min-height:0; overflow:hidden; touch-action:manipulation; -webkit-user-select:none; user-select:none; }
+  .ctl { background:var(--ctl); }
+  button[aria-pressed="true"] { outline:5px solid var(--fill); outline-offset:-5px; }
+  .dwell { background-image:linear-gradient(var(--fill),var(--fill)); background-repeat:no-repeat; background-position:left bottom; background-size:100% var(--p); }
+  @media (max-width:900px) {
+    .row { grid-auto-flow:row; grid-template-columns:repeat(5,1fr); grid-auto-rows:64px; }
+    .row button { font-size:18px; }
+    #message { font-size:28px; }
+  }
+  #settings { display:flex; flex-wrap:wrap; gap:16px; align-items:center; }
+  video { width:96px; border-radius:6px; transform:scaleX(-1); }
+  #dot { position:fixed; width:28px; height:28px; margin:-14px 0 0 -14px; border-radius:50%; background:var(--dot); border:3px solid #fff; box-shadow:0 0 0 2px var(--ink); pointer-events:none; left:50%; top:50%; }
+</style>
+</head>
+<body>
+<div id="message" aria-live="polite"></div>
+<div class="row" id="controls"></div>
+<div id="board"></div>
+<div id="settings">
+  <video id="video" autoplay playsinline muted></video>
+  <label>Speed <input id="gain" type="range" min="2" max="12" step="0.5" value="5"></label>
+  <label>Hold time <input id="hold" type="range" min="0.6" max="3" step="0.1" value="1.4"> <output id="holdOut">1.4 s</output></label>
+  <span id="status">Starting camera…</span>
+</div>
+<div id="dot"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+let text = '', tab = 'letters', paused = false;
+let words = ['Yes','No','Help','Pain','Thank you','Water','Bathroom','Hungry','Tired','Hot','Cold','Please','Stop','More','I love you','Call someone'];
+try { words = JSON.parse(localStorage.getItem('words')) || words; } catch (e) {}
+
+function button(label, action, parent, isControl) {
+  const b = document.createElement('button');
+  b.textContent = label;
+  if (isControl) b.className = 'ctl';
+  b.action = action;
+  b.onclick = () => { action(); show(); };
+  parent.appendChild(b);
+  return b;
+}
+const show = () => $('message').textContent = text + '▏';
+function say() {
+  speechSynthesis.cancel();
+  if (text.trim()) speechSynthesis.speak(new SpeechSynthesisUtterance(text.toLowerCase()));
+}
+function addWord(w) {
+  if (text && !text.endsWith(' ')) text += ' ';
+  text += w + ' ';
+}
+function saveWord() {
+  const w = text.trim().split(/\s+/).pop();
+  if (!w || words.some(x => x.toLowerCase() === w.toLowerCase())) return;
+  words.push(w);
+  try { localStorage.setItem('words', JSON.stringify(words)); } catch (e) {}
+  render();
+}
+
+const controls = $('controls');
+const tabLetters = button('Letters', () => { tab = 'letters'; render(); }, controls, true);
+const tabWords = button('Words', () => { tab = 'words'; render(); }, controls, true);
+button('Space', () => text += ' ', controls, true);
+button('Delete', () => text = text.slice(0, -1), controls, true);
+button('Clear', () => text = '', controls, true);
+button('Speak', say, controls, true);
+button('Save word', saveWord, controls, true);
+button('Center', () => center = null, controls, true);
+const rest = button('Rest', () => {
+  paused = !paused;
+  rest.textContent = paused ? 'Resume' : 'Rest';
+}, controls, true);
+
+function render() {
+  const board = $('board');
+  board.textContent = '';
+  const items = tab === 'letters' ? [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '.', '?'] : words;
+  const cols = tab === 'letters' ? 7 : Math.ceil(Math.sqrt(items.length));
+  board.style.gridTemplate = `repeat(${Math.ceil(items.length / cols)}, 1fr) / repeat(${cols}, 1fr)`;
+  for (const item of items)
+    button(item, () => tab === 'letters' ? text += item : addWord(item), board);
+  tabLetters.setAttribute('aria-pressed', tab === 'letters');
+  tabWords.setAttribute('aria-pressed', tab === 'words');
+}
+render();
+show();
+
+// iPad only allows speech after one real tap
+addEventListener('touchend', () => speechSynthesis.speak(new SpeechSynthesisUtterance('')), { once: true });
+
+// keep the screen awake where supported
+const wake = () => navigator.wakeLock?.request('screen').catch(() => {});
+wake();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
+
+// save files for offline use (needs https or localhost)
+navigator.serviceWorker?.register('sw.js').catch(() => {});
+
+// Dot movement and hold-to-select
+let center = null, x = innerWidth / 2, y = innerHeight / 2;
+let target = null, since = 0, done = false;
+
+function dwell(now) {
+  let el = document.elementFromPoint(x, y)?.closest('button') || null;
+  if (paused && el !== rest) el = null;
+  if (el !== target) {
+    target?.classList.remove('dwell');
+    target = el; since = now; done = false;
+  }
+  if (!target || done) return;
+  const p = Math.min(1, (now - since) / ($('hold').value * 1000));
+  target.classList.add('dwell');
+  target.style.setProperty('--p', p * 100 + '%');
+  if (p === 1) {
+    done = true;  // move off the button and back to select it again
+    target.classList.remove('dwell');
+    target.click();
+  }
+}
+function stopDwell() {
+  target?.classList.remove('dwell');
+  target = null;
+}
+for (const id of ['gain', 'hold']) {
+  try { $(id).value = localStorage.getItem(id) || $(id).value; } catch (e) {}
+  $(id).addEventListener('input', () => {
+    try { localStorage.setItem(id, $(id).value); } catch (e) {}
+  });
+}
+const showHold = () => $('holdOut').textContent = $('hold').value + ' s';
+$('hold').addEventListener('input', showHold);
+showHold();
+
+function moveTo(nose) {
+  if (!center) center = { x: nose.x, y: nose.y };
+  const gain = +$('gain').value;
+  // x is flipped so the dot moves the same way the head does
+  const tx = innerWidth * (0.5 - (nose.x - center.x) * gain);
+  const ty = innerHeight * (0.5 + (nose.y - center.y) * gain * 1.4);
+  x += (Math.max(0, Math.min(innerWidth - 1, tx)) - x) * 0.2;  // smoothing
+  y += (Math.max(0, Math.min(innerHeight - 1, ty)) - y) * 0.2;
+  $('dot').style.left = x + 'px';
+  $('dot').style.top = y + 'px';
+}
+</script>
+
+<script type="module">
+const base = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+try {
+  const { FaceLandmarker, FilesetResolver } = await import(base + '/vision_bundle.mjs');
+  const video = $('video');
+  video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
+  await video.play();
+  $('status').textContent = 'Loading face tracking…';
+  const files = await FilesetResolver.forVisionTasks(base + '/wasm');
+  const tracker = await FaceLandmarker.createFromOptions(files, {
+    baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task' },
+    runningMode: 'VIDEO',
+    numFaces: 1
+  });
+  let last = -1;
+  (function frame() {
+    if (video.currentTime !== last) {
+      last = video.currentTime;
+      const now = performance.now();
+      const face = tracker.detectForVideo(video, now).faceLandmarks[0];
+      if (face) {
+        moveTo(face[1]);  // landmark 1 is the tip of the nose
+        dwell(now);
+        $('status').textContent = paused ? 'Resting. Hold on Resume to continue.' : 'Tracking';
+      } else {
+        stopDwell();
+        $('status').textContent = 'No face found. Face the camera in good light.';
+      }
+    }
+    requestAnimationFrame(frame);
+  })();
+} catch (err) {
+  console.error(err);
+  $('status').textContent = 'Could not start: ' + err.message + '. Check camera permission and internet, then reload.';
+}
+</script>
+</body>
+</html>
